@@ -1,0 +1,286 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Procedural Planet Generator - WebGL</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+        
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background: linear-gradient(135deg, #0a0a0a 0%, #1a1a2e 100%);
+            color: #ffffff;
+            overflow: hidden;
+        }
+        
+        #container {
+            width: 100vw;
+            height: 100vh;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+        }
+        
+        #header {
+            position: absolute;
+            top: 0;
+            left: 0;
+            right: 0;
+            padding: 20px;
+            background: rgba(0, 0, 0, 0.7);
+            backdrop-filter: blur(10px);
+            z-index: 1000;
+        }
+        
+        #header h1 {
+            font-size: 24px;
+            font-weight: 300;
+            text-align: center;
+            color: #4fc3f7;
+            text-shadow: 0 0 20px rgba(79, 195, 247, 0.5);
+        }
+        
+        #header p {
+            text-align: center;
+            font-size: 14px;
+            color: #aaa;
+            margin-top: 5px;
+        }
+        
+        #canvas-container {
+            position: relative;
+            width: 100%;
+            height: 100%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+        
+        canvas.emscripten {
+            border: none;
+            background-color: #000;
+            image-rendering: pixelated;
+            image-rendering: crisp-edges;
+            box-shadow: 0 10px 50px rgba(0, 0, 0, 0.8);
+        }
+        
+        #status {
+            position: absolute;
+            bottom: 20px;
+            left: 50%;
+            transform: translateX(-50%);
+            padding: 15px 30px;
+            background: rgba(0, 0, 0, 0.8);
+            border-radius: 25px;
+            font-size: 14px;
+            color: #4fc3f7;
+            display: none;
+            z-index: 1000;
+        }
+        
+        #progress-container {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            text-align: center;
+            z-index: 999;
+        }
+        
+        #progress-bar {
+            width: 400px;
+            height: 30px;
+            background: rgba(255, 255, 255, 0.1);
+            border-radius: 15px;
+            overflow: hidden;
+            box-shadow: 0 4px 20px rgba(0, 0, 0, 0.5);
+        }
+        
+        #progress-fill {
+            height: 100%;
+            background: linear-gradient(90deg, #4fc3f7, #7e57c2);
+            width: 0%;
+            transition: width 0.3s ease;
+            border-radius: 15px;
+        }
+        
+        #progress-text {
+            margin-top: 15px;
+            font-size: 16px;
+            color: #4fc3f7;
+        }
+        
+        .spinner {
+            margin: 20px auto;
+            width: 50px;
+            height: 50px;
+            border: 5px solid rgba(79, 195, 247, 0.2);
+            border-top: 5px solid #4fc3f7;
+            border-radius: 50%;
+            animation: spin 1s linear infinite;
+        }
+        
+        @keyframes spin {
+            0% { transform: rotate(0deg); }
+            100% { transform: rotate(360deg); }
+        }
+        
+        #instructions {
+            position: absolute;
+            bottom: 20px;
+            right: 20px;
+            padding: 15px;
+            background: rgba(0, 0, 0, 0.7);
+            border-radius: 10px;
+            font-size: 12px;
+            max-width: 300px;
+            backdrop-filter: blur(10px);
+        }
+        
+        #instructions h3 {
+            color: #4fc3f7;
+            margin-bottom: 10px;
+            font-size: 14px;
+        }
+        
+        #instructions ul {
+            list-style: none;
+            line-height: 1.8;
+        }
+        
+        #instructions li::before {
+            content: "▸ ";
+            color: #4fc3f7;
+        }
+        
+        @media (max-width: 768px) {
+            #header h1 {
+                font-size: 18px;
+            }
+            
+            #progress-bar {
+                width: 80vw;
+            }
+            
+            #instructions {
+                display: none;
+            }
+        }
+    </style>
+</head>
+<body>
+    <div id="container">
+        <div id="header">
+            <h1>🌍 Procedural Planet Generator</h1>
+            <p>Realistic Planets with Atmospheric Scattering | WebGL Edition</p>
+        </div>
+        
+        <div id="progress-container">
+            <div class="spinner"></div>
+            <div id="progress-bar">
+                <div id="progress-fill"></div>
+            </div>
+            <div id="progress-text">Loading WebAssembly...</div>
+        </div>
+        
+        <div id="canvas-container">
+            <canvas class="emscripten" id="canvas" oncontextmenu="event.preventDefault()" tabindex=-1></canvas>
+        </div>
+        
+        <div id="status"></div>
+        
+        <div id="instructions">
+            <h3>Controls</h3>
+            <ul>
+                <li>Mouse Drag: Rotate planet</li>
+                <li>Mouse Wheel: Zoom in/out</li>
+                <li>Arrow Keys: Adjust sun</li>
+                <li>GUI: Tweak parameters</li>
+            </ul>
+        </div>
+    </div>
+
+    <script type='text/javascript'>
+        var statusElement = document.getElementById('status');
+        var progressElement = document.getElementById('progress-fill');
+        var progressText = document.getElementById('progress-text');
+        var progressContainer = document.getElementById('progress-container');
+        var canvas = document.getElementById('canvas');
+        
+        // Resize canvas to fill window
+        function resizeCanvas() {
+            canvas.width = window.innerWidth;
+            canvas.height = window.innerHeight;
+        }
+        
+        window.addEventListener('resize', resizeCanvas);
+        resizeCanvas();
+        
+        var Module = {
+            preRun: [],
+            postRun: [],
+            print: (function() {
+                return function(text) {
+                    console.log(text);
+                };
+            })(),
+            printErr: function(text) {
+                console.error(text);
+            },
+            canvas: (function() {
+                return canvas;
+            })(),
+            setStatus: function(text) {
+                if (!Module.setStatus.last) Module.setStatus.last = { time: Date.now(), text: '' };
+                if (text === Module.setStatus.last.text) return;
+                
+                var m = text.match(/([^(]+)\((\d+(\.\d+)?)\/(\d+)\)/);
+                var now = Date.now();
+                
+                if (m && now - Module.setStatus.last.time < 30) return;
+                Module.setStatus.last.time = now;
+                Module.setStatus.last.text = text;
+                
+                if (m) {
+                    text = m[1];
+                    var progress = parseInt(m[2]) * 100 / parseInt(m[4]);
+                    progressElement.style.width = progress + '%';
+                    progressText.textContent = text + ' (' + progress.toFixed(0) + '%)';
+                } else {
+                    progressText.textContent = text;
+                }
+                
+                if (text === '') {
+                    progressContainer.style.display = 'none';
+                    statusElement.style.display = 'none';
+                } else {
+                    progressContainer.style.display = 'block';
+                    statusElement.textContent = text;
+                    statusElement.style.display = 'block';
+                }
+            },
+            totalDependencies: 0,
+            monitorRunDependencies: function(left) {
+                this.totalDependencies = Math.max(this.totalDependencies, left);
+                Module.setStatus(left ? 'Preparing... (' + (this.totalDependencies-left) + '/' + this.totalDependencies + ')' : 'All downloads complete.');
+            }
+        };
+        
+        Module.setStatus('Downloading...');
+        
+        window.onerror = function(event) {
+            Module.setStatus('Exception thrown, see JavaScript console');
+            progressContainer.style.display = 'none';
+            statusElement.style.display = 'none';
+            console.error(event);
+        };
+    </script>
+    {{{ SCRIPT }}}
+</body>
+</html>
